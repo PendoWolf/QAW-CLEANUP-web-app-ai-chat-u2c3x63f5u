@@ -11,6 +11,17 @@ function newConversationId(): string {
   return crypto.randomUUID();
 }
 
+// Pendo agent analytics for the Tripwise Assistant.
+const PENDO_AGENT_ID = "vGFnlvuguZEpQKIQcmtoTZJ7j3o";
+
+function trackAgent(eventType: PendoAgentEventType, metadata: PendoAgentMetadata) {
+  try {
+    window.pendo?.trackAgent?.(eventType, metadata);
+  } catch {
+    // Analytics must never break the chat.
+  }
+}
+
 /**
  * AI chat panel for the Tripwise Assistant, an LLM-powered travel agent.
  * Each prompt the user sends goes to the Tripwise API with the conversation so
@@ -23,10 +34,18 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const send = async (text: string) => {
+  const send = async (text: string, suggestedPrompt = false) => {
     const prompt = text.trim();
     if (prompt === "" || thinking) return;
     const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: prompt };
+    trackAgent("prompt", {
+      agentId: PENDO_AGENT_ID,
+      conversationId,
+      messageId: userMessage.id,
+      content: prompt,
+      suggestedPrompt,
+      fileUploaded: false,
+    });
     const conversation = [...messages, userMessage];
     setMessages(conversation);
     setDraft("");
@@ -34,6 +53,12 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     setThinking(true);
     try {
       const reply = await sendAssistantMessage(conversationId, conversation);
+      trackAgent("agent_response", {
+        agentId: PENDO_AGENT_ID,
+        conversationId,
+        messageId: reply.message.id || `agent_response_${Date.now()}`,
+        content: reply.message.content,
+      });
       setMessages((current) => [...current, reply.message]);
     } catch (e) {
       setError((e as Error).message);
@@ -73,7 +98,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             Ask me anything about planning a trip.
             <div className="suggestions">
               {SUGGESTED_PROMPTS.map((prompt) => (
-                <button key={prompt} type="button" className="secondary" onClick={() => void send(prompt)}>
+                <button key={prompt} type="button" className="secondary" onClick={() => void send(prompt, true)}>
                   {prompt}
                 </button>
               ))}
